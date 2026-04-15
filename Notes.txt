@@ -1,0 +1,9 @@
+https://documenter.getpostman.com/view/42143791/2sBXVckYTA - Postmen Collection
+
+======================================
+Billing Flow
+======================================
+1 - login
+2 - list all locations
+3 - on click location need to list their tables with status
+4 - 

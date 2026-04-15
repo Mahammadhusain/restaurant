@@ -1,0 +1,29 @@
+# Virtual environments
+venv/
+env/
+myenv/
+media/
+
+# Env files
+.env
+
+
+# Py cache
+__pycache__/
+
+# extra files
+data_models.py
+deep_models.py
+ok.json
+ok.py
+server_notes.txt
+shiv.pem
+
+# settings files
+# development.py
+# development.py
+
+
+# Ignore Django migration files
+**/migrations/
+!**/migrations/__init__.py

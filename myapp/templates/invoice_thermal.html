@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Invoice</title>
+
+<style>
+    @page {
+        size: 80mm auto;   /* Change to 58mm if needed */
+        margin: 5mm;
+    }
+
+    body {
+        font-family: monospace;
+        font-size: 12px;
+        margin: 0;
+        padding: 0;
+    }
+
+    .center { text-align: center; }
+    .right { text-align: right; }
+    .bold { font-weight: bold; }
+    .line { border-top: 1px dashed #000; margin: 6px 0; }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    td {
+        padding: 2px 0;
+        vertical-align: top;
+    }
+
+    .qty { width: 12%; }
+    .item { width: 48%; }
+    .rate { width: 20%; text-align: right; }
+    .amt { width: 20%; text-align: right; }
+
+    .footer {
+        margin-top: 8px;
+        font-size: 11px;
+    }
+</style>
+</head>
+
+<body>
+
+<!-- ================= HEADER ================= -->
+<div class="center bold">
+    {{ location.name|default:"RESTAURANT NAME" }}<br>
+    {% if table %}Table {{ table.name }}{% endif %}
+</div>
+
+<div class="center">
+    Phone: {{ location.phone|default:"9XXXXXXXXX" }}
+</div>
+
+<div class="line"></div>
+
+<!-- ================= INVOICE META ================= -->
+<table>
+    <tr>
+        <td>Invoice:</td>
+        <td class="right">{{ invoice.invoice_number }}</td>
+    </tr>
+    <tr>
+        <td>Date:</td>
+        <td class="right">{{ invoice.issue_date|date:"d-m-Y H:i" }}</td>
+    </tr>
+</table>
+
+<div class="line"></div>
+
+<!-- ================= ITEMS ================= -->
+<table>
+    <tr class="bold">
+        <td class="item">Item</td>
+        <td class="qty">Qty</td>
+        <td class="rate">Rate</td>
+        <td class="amt">Amt</td>
+    </tr>
+
+    {% for line in lines %}
+    <tr>
+        <td class="item">{{ line.name }}</td>
+        <td class="qty">{{ line.qty }}</td>
+        <td class="rate">{{ line.rate }}</td>
+        <td class="amt">{{ line.line_total }}</td>
+    </tr>
+    {% endfor %}
+</table>
+
+<div class="line"></div>
+
+<!-- ================= TOTALS ================= -->
+<table>
+    <tr>
+        <td>Sub Total</td>
+        <td class="right">{{ summary.sub_total }}</td>
+    </tr>
+
+    {% if summary.discount > 0 %}
+    <tr>
+        <td>Discount ({{discount_info.value}}{% if discount_info.percentage %} {{discount_info.percentage}}% {% endif %}) </td>
+        <td class="right">-{{ summary.discount }}</td>
+    </tr>
+    {% endif %}
+
+    {% for tax in taxes %}
+    <tr>
+        <td>{{ tax.name }} ({{ tax.rate }}%)</td>
+        <td class="right">{{ tax.amount }}</td>
+    </tr>
+    {% endfor %}
+
+    <tr class="bold">
+        <td>GRAND TOTAL</td>
+        <td class="right">{{ summary.grand_total }}</td>
+    </tr>
+</table>
+
+<div class="line"></div>
+
+<!-- ================= PAYMENT ================= -->
+<table>
+    <tr>
+        <td>Paid</td>
+        <td class="right">{{ summary.paid }}</td>
+    </tr>
+    <tr>
+        <td>Balance</td>
+        <td class="right">{{ summary.balance }}</td>
+    </tr>
+</table>
+
+<div class="line"></div>
+
+<!-- ================= FOOTER ================= -->
+<div class="center footer">
+    Thank you!<br>
+    Visit Again 🙏
+</div>
+
+</body>
+</html>
