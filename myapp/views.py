@@ -693,6 +693,7 @@ class AddKOTAPIView(BaseAPIView):
             qty = int(item.get("qty", 1))
             price = Decimal(menu_item.price)
             found = False
+            notes = item.get("notes", "")
 
             # 🔄 CHECK EXISTING KOT LINES
             for kot in active_kots:
@@ -703,7 +704,10 @@ class AddKOTAPIView(BaseAPIView):
 
                 if kot_line:
                     kot_line.qty += qty
-                    kot_line.save(update_fields=["qty"])
+                    # ✅ update notes if provided
+                    if notes:
+                        kot_line.notes = notes
+                    kot_line.save(update_fields=["qty", "notes"])
                     updated_items.append(menu_item.name)
                     found = True
                     break
@@ -715,6 +719,7 @@ class AddKOTAPIView(BaseAPIView):
                     "qty": qty,
                     "price": price,
                     "name": menu_item.name,
+                    "notes": notes,
                 })
 
         # ❌ NOTHING TO PROCESS
@@ -755,6 +760,7 @@ class AddKOTAPIView(BaseAPIView):
                     qty=data["qty"],
                     rate=data["price"],
                     status="pending",
+                    notes=data.get("notes", ""),
                 )
                 for data in new_items_data
             ]
@@ -784,6 +790,7 @@ class AddKOTAPIView(BaseAPIView):
                         "qty": line.qty,
                         "price": float(line.rate),
                         "item_total": float(line.qty * line.rate),
+                        "notes": line.notes,
                     }
                     for line in lines
                 ]
