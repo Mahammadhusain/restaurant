@@ -482,7 +482,7 @@ def collect_all_features():
 
     # 1️⃣ Features that are present in DB
     present_features = list(
-        Feature.objects.filter(code__in=feature_codes).values("name", "code")
+        Feature.objects.filter(code__in=feature_codes).values("id","name", "code")
     )
 
     # 2️⃣ Extract codes that exist in DB

@@ -447,13 +447,97 @@ class InvoiceLineViewSet(viewsets.ModelViewSet):
 
 
 # =========================================================
+
+# class GetBillingSessionAPIView(BaseAPIView):
+#     feature_name = "get_billing_session"
+#     public = True
+
+#     def get(self, request, table_id):
+
+#         # 🔍 Find table
+#         try:
+#             table = Table.objects.select_related("location").get(id=table_id)
+#         except Table.DoesNotExist:
+#             return Response(
+#                 {"status": False, "message": "Invalid table ID"},
+#                 status=status.HTTP_400_BAD_REQUEST
+#             )
+
+#         # 🔍 Fetch only ACTIVE KOTs (pending session)
+#         kots = (
+#             KOT.objects.filter(table_id=table_id)
+#             .exclude(status__in=["served", "billed"])   # <-- FIXED HERE
+#             .order_by("-created_at")
+#         )
+
+#         if not kots.exists():
+#             return Response(
+#                 {"status": False, "message": "No active billing session found"},
+#                 status=status.HTTP_404_NOT_FOUND,
+#             )
+
+#         cart_total = 0
+#         all_items = []
+#         kots_data = []
+
+#         for kot in kots:
+#             lines = KOTLine.objects.filter(kot=kot)
+
+#             kot_total = sum(float(line.qty * line.rate) for line in lines)
+#             cart_total += kot_total
+
+#             items_data = [
+#                 {   "kot_id": kot.id,
+#                     "item_id": line.menu_item_id,
+#                     "name": line.name,
+#                     "qty": line.qty,
+#                     "price": float(line.rate),
+#                     "item_total": float(line.qty * line.rate),
+#                     "status": line.status,
+#                     "notes": line.notes,
+#                 }
+#                 for line in lines
+#             ]
+
+#             all_items.extend(items_data)
+
+#             kots_data.append({
+#                 "id": kot.id,
+#                 "kot_number": kot.kot_number,
+#                 "status": kot.status,
+#                 "kot_total": round(kot_total, 2),
+#                 "items": items_data,
+#                 "notes": kot.notes,
+#             })
+
+#         data = {
+#             "table_id": table.id,
+#             "table_name": table.name,
+#             "location": table.location.name if table.location else None,
+#             "customer_id": kots.first().customer_id,
+#             "cart_total": round(cart_total, 2),
+#             "kots": kots_data,
+#             "flattened_items": all_items,
+#         }
+
+#         return Response(
+#             {
+#                 "status": True,
+#                 "message": "Billing session fetched successfully",
+#                 "data": data,
+#             },
+#             status=status.HTTP_200_OK,
+#         )
+
 class GetBillingSessionAPIView(BaseAPIView):
     feature_name = "get_billing_session"
     public = True
 
     def get(self, request, table_id):
 
-        # 🔍 Find table
+        # -----------------------------------
+        # 🔍 GET TABLE
+        # -----------------------------------
         try:
             table = Table.objects.select_related("location").get(id=table_id)
         except Table.DoesNotExist:
@@ -462,10 +546,12 @@ class GetBillingSessionAPIView(BaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # 🔍 Fetch only ACTIVE KOTs (pending session)
+        # -----------------------------------
+        # 🔍 FETCH ACTIVE KOTs
+        # -----------------------------------
         kots = (
             KOT.objects.filter(table_id=table_id)
-            .exclude(status__in=["served", "billed"])   # <-- FIXED HERE
+            .exclude(status__in=["served", "billed"])
             .order_by("-created_at")
         )
 
@@ -476,29 +562,54 @@ class GetBillingSessionAPIView(BaseAPIView):
             )
 
         cart_total = 0
-        all_items = []
         kots_data = []
+        merged_items = {}  # ✅ for flattened_items
 
+        # -----------------------------------
+        # 🔁 PROCESS KOTs
+        # -----------------------------------
         for kot in kots:
             lines = KOTLine.objects.filter(kot=kot)
 
-            kot_total = sum(float(line.qty * line.rate) for line in lines)
-            cart_total += kot_total
+            kot_total = 0
+            items_data = []
 
-            items_data = [
-                {   "kot_id": kot.id,
+            for line in lines:
+                item_total = float(line.qty * line.rate)
+                kot_total += item_total
+
+                # -----------------------------------
+                # 🔁 MERGE FOR FLATTENED ITEMS
+                # -----------------------------------
+                key = line.menu_item_id  # 🔥 change if you want (id + notes)
+
+                if key in merged_items:
+                    merged_items[key]["qty"] += line.qty
+                    merged_items[key]["item_total"] += item_total
+                else:
+                    merged_items[key] = {
+                        "item_id": line.menu_item_id,
+                        "name": line.name,
+                        "qty": line.qty,
+                        "price": float(line.rate),
+                        "item_total": item_total,
+                    }
+
+                # -----------------------------------
+                # 📦 KOT-WISE ITEMS
+                # -----------------------------------
+                items_data.append({
+                    "kot_id": kot.id,
                     "item_id": line.menu_item_id,
                     "name": line.name,
                     "qty": line.qty,
                     "price": float(line.rate),
-                    "item_total": float(line.qty * line.rate),
+                    "item_total": item_total,
                     "status": line.status,
                     "notes": line.notes,
-                }
-                for line in lines
-            ]
+                })
 
-            all_items.extend(items_data)
+            cart_total += kot_total
 
             kots_data.append({
                 "id": kot.id,
@@ -509,6 +620,14 @@ class GetBillingSessionAPIView(BaseAPIView):
                 "notes": kot.notes,
             })
 
+        # -----------------------------------
+        # 🔁 FINAL FLATTENED ITEMS
+        # -----------------------------------
+        flattened_items = list(merged_items.values())
+
+        # -----------------------------------
+        # 📤 RESPONSE
+        # -----------------------------------
         data = {
             "table_id": table.id,
             "table_name": table.name,
@@ -516,7 +635,7 @@ class GetBillingSessionAPIView(BaseAPIView):
             "customer_id": kots.first().customer_id,
             "cart_total": round(cart_total, 2),
             "kots": kots_data,
-            "flattened_items": all_items,
+            "flattened_items": flattened_items,
         }
 
         return Response(
@@ -625,6 +744,198 @@ class ClearBillingSessionAPIView(BaseAPIView):
 
 
 
+# class AddKOTAPIView(BaseAPIView):
+#     feature_name = "add_kot"
+
+#     @transaction.atomic
+#     def post(self, request):
+#         table_id = request.data.get("table_id")
+#         customer_id = request.data.get("customer_id")
+#         items = request.data.get("items", [])
+
+#         if not table_id:
+#             return Response(
+#                 {"status": False, "message": "table_id is required"},
+#                 status=status.HTTP_400_BAD_REQUEST,
+#             )
+
+#         if not items:
+#             return Response(
+#                 {"status": False, "message": "items are required"},
+#                 status=status.HTTP_400_BAD_REQUEST,
+#             )
+
+#         # -----------------------------------
+#         # 🪑 GET TABLE
+#         # -----------------------------------
+#         try:
+#             table = Table.objects.select_related("location").get(id=table_id)
+#         except Table.DoesNotExist:
+#             return Response(
+#                 {"status": False, "message": "Invalid table ID"},
+#                 status=status.HTTP_400_BAD_REQUEST,
+#             )
+
+#         # -----------------------------------
+#         # 📦 BULK FETCH MENU ITEMS
+#         # -----------------------------------
+#         item_ids = [item.get("id") for item in items if item.get("id")]
+#         menu_items_map = {
+#             m.id: m
+#             for m in MenuItem.objects.filter(id__in=item_ids)
+#         }
+
+#         updated_items = []
+#         new_items_data = []
+
+#         # -----------------------------------
+#         # 🔍 FETCH ACTIVE KOTs
+#         # -----------------------------------
+#         active_kots = list(
+#             KOT.objects.filter(table_id=table_id)
+#             .exclude(status__in=["served", "billed"])
+#             .order_by("-created_at")
+#         )
+
+#         # -----------------------------------
+#         # 🔁 PROCESS ITEMS
+#         # -----------------------------------
+#         for item in items:
+#             item_id = item.get("id")
+#             if not item_id:
+#                 continue
+
+#             menu_item = menu_items_map.get(item_id)
+#             if not menu_item:
+#                 continue
+
+#             qty = int(item.get("qty", 1))
+#             price = Decimal(menu_item.price)
+#             found = False
+#             notes = item.get("notes", "")
+
+#             # 🔄 CHECK EXISTING KOT LINES
+#             for kot in active_kots:
+#                 kot_line = KOTLine.objects.filter(
+#                     kot=kot,
+#                     menu_item_id=menu_item.id
+#                 ).first()
+
+#                 if kot_line:
+#                     kot_line.qty += qty
+#                     # ✅ update notes if provided
+#                     if notes:
+#                         kot_line.notes = notes
+#                     kot_line.save(update_fields=["qty", "notes"])
+#                     updated_items.append(menu_item.name)
+#                     found = True
+#                     break
+
+#             # ➕ ADD NEW ITEM
+#             if not found:
+#                 new_items_data.append({
+#                     "menu_item": menu_item,
+#                     "qty": qty,
+#                     "price": price,
+#                     "name": menu_item.name,
+#                     "notes": notes,
+#                 })
+
+#         # ❌ NOTHING TO PROCESS
+#         if not updated_items and not new_items_data:
+#             return Response(
+#                 {"status": False, "message": "No valid or new menu items found"},
+#                 status=status.HTTP_400_BAD_REQUEST,
+#             )
+
+#         new_kot_created = False
+
+#         # -----------------------------------
+#         # 🆕 CREATE NEW KOT IF REQUIRED
+#         # -----------------------------------
+#         if new_items_data:
+#             next_kot_number = table.kot_sequence + 1
+#             kot_number = f"KOT-{next_kot_number}"
+
+#             new_kot = KOT.objects.create(
+#                 kot_number=kot_number,
+#                 table=table,
+#                 location=table.location,
+#                 customer_id=customer_id,
+#                 status="pending",
+#             )
+#             new_kot_created = True
+
+#             # 🔢 UPDATE SEQUENCE
+#             table.kot_sequence = next_kot_number
+#             table.save(update_fields=["kot_sequence"])
+
+#             # 🧾 CREATE KOT LINES
+#             kot_lines = [
+#                 KOTLine(
+#                     kot=new_kot,
+#                     menu_item=data["menu_item"],
+#                     name=data["name"],
+#                     qty=data["qty"],
+#                     rate=data["price"],
+#                     status="pending",
+#                     notes=data.get("notes", ""),
+#                 )
+#                 for data in new_items_data
+#             ]
+#             KOTLine.objects.bulk_create(kot_lines)
+
+#             active_kots.insert(0, new_kot)
+
+#         # -----------------------------------
+#         # 📤 BUILD RESPONSE
+#         # -----------------------------------
+#         response_kots = []
+
+#         for kot in active_kots:
+#             lines = KOTLine.objects.filter(kot=kot)
+
+#             kot_total = sum(float(l.qty * l.rate) for l in lines)
+
+#             response_kots.append({
+#                 "id": kot.id,
+#                 "kot_number": kot.kot_number,
+#                 "status": kot.status,
+#                 "kot_total": kot_total,
+#                 "items": [
+#                     {
+#                         "item_id": line.menu_item_id,
+#                         "name": line.name,
+#                         "qty": line.qty,
+#                         "price": float(line.rate),
+#                         "item_total": float(line.qty * line.rate),
+#                         "notes": line.notes,
+#                     }
+#                     for line in lines
+#                 ]
+#             })
+
+#         return Response(
+#             {
+#                 "status": True,
+#                 "message": (
+#                     "KOT created successfully"
+#                     if new_kot_created
+#                     else "KOT updated successfully"
+#                 ),
+#                 "data": {
+#                     "table_id": table.id,
+#                     "location": table.location.name,
+#                     "customer_id": customer_id,
+#                     "kots": response_kots,
+#                 },
+#                 "updated_items": updated_items,
+#                 "new_kot_created": new_kot_created,
+#             },
+#             status=status.HTTP_200_OK,
+#         )
+
+
 class AddKOTAPIView(BaseAPIView):
     feature_name = "add_kot"
 
@@ -634,6 +945,9 @@ class AddKOTAPIView(BaseAPIView):
         customer_id = request.data.get("customer_id")
         items = request.data.get("items", [])
 
+        # -----------------------------------
+        # ✅ VALIDATIONS
+        # -----------------------------------
         if not table_id:
             return Response(
                 {"status": False, "message": "table_id is required"},
@@ -658,29 +972,20 @@ class AddKOTAPIView(BaseAPIView):
             )
 
         # -----------------------------------
-        # 📦 BULK FETCH MENU ITEMS
+        # 📦 FETCH MENU ITEMS
         # -----------------------------------
         item_ids = [item.get("id") for item in items if item.get("id")]
+
         menu_items_map = {
             m.id: m
             for m in MenuItem.objects.filter(id__in=item_ids)
         }
 
-        updated_items = []
+        # -----------------------------------
+        # 🆕 PREPARE NEW ITEMS (NO MERGE)
+        # -----------------------------------
         new_items_data = []
 
-        # -----------------------------------
-        # 🔍 FETCH ACTIVE KOTs
-        # -----------------------------------
-        active_kots = list(
-            KOT.objects.filter(table_id=table_id)
-            .exclude(status__in=["served", "billed"])
-            .order_by("-created_at")
-        )
-
-        # -----------------------------------
-        # 🔁 PROCESS ITEMS
-        # -----------------------------------
         for item in items:
             item_id = item.get("id")
             if not item_id:
@@ -692,130 +997,98 @@ class AddKOTAPIView(BaseAPIView):
 
             qty = int(item.get("qty", 1))
             price = Decimal(menu_item.price)
-            found = False
             notes = item.get("notes", "")
 
-            # 🔄 CHECK EXISTING KOT LINES
-            for kot in active_kots:
-                kot_line = KOTLine.objects.filter(
-                    kot=kot,
-                    menu_item_id=menu_item.id
-                ).first()
+            new_items_data.append({
+                "menu_item": menu_item,
+                "qty": qty,
+                "price": price,
+                "name": menu_item.name,
+                "notes": notes,
+            })
 
-                if kot_line:
-                    kot_line.qty += qty
-                    # ✅ update notes if provided
-                    if notes:
-                        kot_line.notes = notes
-                    kot_line.save(update_fields=["qty", "notes"])
-                    updated_items.append(menu_item.name)
-                    found = True
-                    break
-
-            # ➕ ADD NEW ITEM
-            if not found:
-                new_items_data.append({
-                    "menu_item": menu_item,
-                    "qty": qty,
-                    "price": price,
-                    "name": menu_item.name,
-                    "notes": notes,
-                })
-
-        # ❌ NOTHING TO PROCESS
-        if not updated_items and not new_items_data:
+        if not new_items_data:
             return Response(
-                {"status": False, "message": "No valid or new menu items found"},
+                {"status": False, "message": "No valid menu items found"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        new_kot_created = False
+        # -----------------------------------
+        # 🆕 CREATE NEW KOT (ALWAYS)
+        # -----------------------------------
+        next_kot_number = table.kot_sequence + 1
+        kot_number = f"KOT-{next_kot_number}"
+
+        new_kot = KOT.objects.create(
+            kot_number=kot_number,
+            table=table,
+            location=table.location,
+            customer_id=customer_id,
+            status="pending",
+        )
+
+        # 🔢 UPDATE TABLE SEQUENCE
+        table.kot_sequence = next_kot_number
+        table.save(update_fields=["kot_sequence"])
 
         # -----------------------------------
-        # 🆕 CREATE NEW KOT IF REQUIRED
+        # 🧾 CREATE KOT LINES
         # -----------------------------------
-        if new_items_data:
-            next_kot_number = table.kot_sequence + 1
-            kot_number = f"KOT-{next_kot_number}"
-
-            new_kot = KOT.objects.create(
-                kot_number=kot_number,
-                table=table,
-                location=table.location,
-                customer_id=customer_id,
+        kot_lines = [
+            KOTLine(
+                kot=new_kot,
+                menu_item=data["menu_item"],
+                name=data["name"],
+                qty=data["qty"],
+                rate=data["price"],
                 status="pending",
+                notes=data.get("notes", ""),
             )
-            new_kot_created = True
+            for data in new_items_data
+        ]
 
-            # 🔢 UPDATE SEQUENCE
-            table.kot_sequence = next_kot_number
-            table.save(update_fields=["kot_sequence"])
+        KOTLine.objects.bulk_create(kot_lines)
 
-            # 🧾 CREATE KOT LINES
-            kot_lines = [
-                KOTLine(
-                    kot=new_kot,
-                    menu_item=data["menu_item"],
-                    name=data["name"],
-                    qty=data["qty"],
-                    rate=data["price"],
-                    status="pending",
-                    notes=data.get("notes", ""),
-                )
-                for data in new_items_data
+        # -----------------------------------
+        # 📤 RESPONSE
+        # -----------------------------------
+        lines = KOTLine.objects.filter(kot=new_kot)
+
+        kot_total = sum(float(l.qty * l.rate) for l in lines)
+
+        response_kot = {
+            "id": new_kot.id,
+            "kot_number": new_kot.kot_number,
+            "status": new_kot.status,
+            "kot_total": kot_total,
+            "items": [
+                {
+                    "item_id": line.menu_item_id,
+                    "name": line.name,
+                    "qty": line.qty,
+                    "price": float(line.rate),
+                    "item_total": float(line.qty * line.rate),
+                    "notes": line.notes,
+                }
+                for line in lines
             ]
-            KOTLine.objects.bulk_create(kot_lines)
-
-            active_kots.insert(0, new_kot)
-
-        # -----------------------------------
-        # 📤 BUILD RESPONSE
-        # -----------------------------------
-        response_kots = []
-
-        for kot in active_kots:
-            lines = KOTLine.objects.filter(kot=kot)
-
-            kot_total = sum(float(l.qty * l.rate) for l in lines)
-
-            response_kots.append({
-                "id": kot.id,
-                "kot_number": kot.kot_number,
-                "status": kot.status,
-                "kot_total": kot_total,
-                "items": [
-                    {
-                        "item_id": line.menu_item_id,
-                        "name": line.name,
-                        "qty": line.qty,
-                        "price": float(line.rate),
-                        "item_total": float(line.qty * line.rate),
-                        "notes": line.notes,
-                    }
-                    for line in lines
-                ]
-            })
+        }
 
         return Response(
             {
                 "status": True,
-                "message": (
-                    "KOT created successfully"
-                    if new_kot_created
-                    else "KOT updated successfully"
-                ),
+                "message": "KOT created successfully",
                 "data": {
                     "table_id": table.id,
                     "location": table.location.name,
                     "customer_id": customer_id,
-                    "kots": response_kots,
+                    "kot": response_kot,
                 },
-                "updated_items": updated_items,
-                "new_kot_created": new_kot_created,
             },
             status=status.HTTP_200_OK,
         )
-    
+
+
 
 class UpdateKOTDetailAPIView(BaseAPIView):
     feature_name = "update_kot_status"
